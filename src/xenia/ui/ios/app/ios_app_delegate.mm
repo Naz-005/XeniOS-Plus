@@ -101,6 +101,11 @@ DECLARE_bool(log_to_stdout);
   char** argv_ptr = argv;
   cvar::ParseLaunchArguments(argc, argv_ptr, "", {});
 
+  // Without the Get More RAM entitlement (or on a low-RAM device even with
+  // it), keep the host texture cache small so the app has headroom before
+  // the default per-app jetsam limit is hit.
+  xe_ios_apply_texture_cache_memory_budget(/*tighten_further=*/NO);
+
   // Create the app context.
   app_context_ = std::make_unique<xe::ui::IOSWindowedAppContext>();
 
