@@ -28,6 +28,18 @@ uint32_t xe_ios_code_sign_flags(void);
 // Runtime signing entitlement readiness.
 BOOL xe_has_increased_memory_limit_entitlement(void);
 
+// Applies a host texture-cache memory budget (texture_cache_memory_limit_soft
+// / _hard cvars) sized for this device and app signing state: tight when the
+// increased-memory-limit entitlement isn't present (so the app stays well
+// under the default ~3 GB-class jetsam limit) or the device has little
+// physical RAM, generous when the entitlement is present. Safe to call again
+// later (e.g. from a memory-warning handler) to shrink the budget further;
+// the texture cache re-reads these cvars every submission and evicts
+// accordingly, so the change takes effect without restarting the app.
+// |tighten_further| additionally halves the chosen budget, for use under
+// active memory pressure.
+void xe_ios_apply_texture_cache_memory_budget(BOOL tighten_further);
+
 // iOS major-version reporting (returns -1 if unavailable, e.g. tvOS).
 int xe_ios_product_major_version(void);
 BOOL xe_ios_requires_debugger_broker(void);

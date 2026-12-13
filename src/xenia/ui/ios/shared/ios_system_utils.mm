@@ -15,11 +15,16 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
+#include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
+
+DECLARE_uint32(texture_cache_memory_limit_soft);
+DECLARE_uint32(texture_cache_memory_limit_hard);
 
 extern "C" int csops(pid_t pid, unsigned int ops, void* useraddr, size_t usersize);
 
@@ -174,6 +179,51 @@ BOOL xe_has_increased_memory_limit_entitlement(void) {
     return NO;
   }
   return EntitlementsBlobContainsKey(blob, kXeniaIOSIncreasedMemoryLimitEntitlement);
+}
+
+void xe_ios_apply_texture_cache_memory_budget(BOOL tighten_further) {
+  // Physical RAM tier of the device, not how much of it we're allowed to
+  // touch (that's the part the entitlement controls).
+  uint64_t physical_memory_mb = [NSProcessInfo processInfo].physicalMemory >> 20;
+  BOOL has_entitlement = xe_has_increased_memory_limit_entitlement();
+
+  // Without the entitlement, the app is held to the default per-app memory
+  // limit (jetsam kills it well before the device's full RAM is used), so
+  // keep the host texture cache small regardless of how much RAM the device
+  // actually has. With the entitlement, scale up with the device's RAM tier,
+  // since the kernel will actually let the app use that much.
+  uint32_t soft_mb;
+  uint32_t hard_mb;
+  if (!has_entitlement) {
+    soft_mb = 160;
+    hard_mb = 224;
+  } else if (physical_memory_mb >= 7 * 1024) {
+    soft_mb = 384;
+    hard_mb = 768;
+  } else if (physical_memory_mb >= 5 * 1024) {
+    soft_mb = 320;
+    hard_mb = 512;
+  } else {
+    soft_mb = 224;
+    hard_mb = 320;
+  }
+
+  if (tighten_further) {
+    soft_mb = std::max(soft_mb / 2, 64u);
+    hard_mb = std::max(hard_mb / 2, 96u);
+  }
+
+  // These cvars live as plain globals (see DEFINE_CVar in cvar.h) and are
+  // re-read every submission by TextureCache::CompletedSubmissionUpdated, so
+  // writing them here takes effect immediately on the emulation thread -
+  // no restart needed, including when called again later under pressure.
+  cvars::texture_cache_memory_limit_soft = soft_mb;
+  cvars::texture_cache_memory_limit_hard = hard_mb;
+  XELOGI(
+      "iOS: Texture cache memory budget set to soft={} MB hard={} MB "
+      "(entitlement={}, physical RAM={} MB, tightened={})",
+      soft_mb, hard_mb, has_entitlement ? "yes" : "no",
+      (unsigned long long)physical_memory_mb, tighten_further ? "yes" : "no");
 }
 
 NSString* xe_memory_entitlement_missing_status_message(void) {

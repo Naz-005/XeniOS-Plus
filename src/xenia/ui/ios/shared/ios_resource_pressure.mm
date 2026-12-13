@@ -12,6 +12,7 @@
 #import <UIKit/UIKit.h>
 
 #include "xenia/base/logging.h"
+#include "xenia/ui/ios/shared/ios_system_utils.h"
 
 namespace {
 
@@ -50,6 +51,15 @@ void HandleMemoryWarning() {
   url_cache.memoryCapacity = capacity;
   XELOGW("iOS: Memory warning; released URL response cache ({} KB in memory)",
          (unsigned long)(url_bytes / 1024));
+
+  // Also halve the host texture-cache budget. TextureCache re-checks these
+  // cvars every completed submission and evicts least-recently-used textures
+  // down to the new limit on its own, so this alone makes the emulation
+  // thread give memory back without any direct, cross-thread poke at the
+  // live cache.
+  if (g_is_game_running && g_is_game_running()) {
+    xe_ios_apply_texture_cache_memory_budget(/*tighten_further=*/YES);
+  }
 }
 
 }  // namespace
